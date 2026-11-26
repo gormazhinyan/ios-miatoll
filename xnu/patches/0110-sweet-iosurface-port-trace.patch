@@ -1,0 +1,70 @@
+--- a/iokit/Kernel/arm/SweetSurface.cpp
++++ b/iokit/Kernel/arm/SweetSurface.cpp
+@@ -39,6 +39,7 @@
+ #include <libkern/c++/OSNumber.h>
+ #include <libkern/c++/OSUnserialize.h>
+ #include <sys/proc.h>
++#include <pexpert/pexpert.h>
+ 
+ enum {
+ 	kSweetSurfaceCreate             = 0,
+@@ -248,11 +249,42 @@
+ 	return s;
+ }
+ 
++static uint32_t sweet_trace_ports;
++static uint32_t sweet_port_samples[2][2];
++
++static void
++sweet_trace_surface_port(bool exporting, SweetSurface *surface, IOReturn result, bool valid)
++{
++	if (!sweet_trace_ports) {
++		return;
++	}
++	bool failed = result != kIOReturnSuccess || !valid;
++	if (!failed && surface && surface->pixelFormat != 0x62336138 &&
++	    surface->pixelFormat != 0x77333072) {
++		return;
++	}
++	/* Keep separate sample budgets for errors and each direction. */
++	uint32_t *counter = &sweet_port_samples[exporting][failed];
++	uint32_t n = __atomic_load_n(counter, __ATOMIC_RELAXED);
++	do {
++		if (n >= 24) {
++			return;
++		}
++	} while (!__atomic_compare_exchange_n(counter, &n, n + 1, false,
++	    __ATOMIC_RELAXED, __ATOMIC_RELAXED));
++	char name[32] = {};
++	proc_selfname(name, sizeof(name));
++	IOLog("SWEET SURF PORT: %s %s id %u fmt 0x%x result 0x%x valid %u\n",
++	    name, exporting ? "export" : "import", surface ? surface->id : 0,
++	    surface ? surface->pixelFormat : 0, (unsigned int)result, (unsigned int)valid);
++}
++
+ mach_port_name_t
+ sweet_surface_port_in_task(SweetSurface *s, task_t task)
+ {
+ 	mach_port_name_t name = 0;
+-	IOUserClient::copyPortNameForObjectInTask(task, s, &name);
++	IOReturn ret = IOUserClient::copyPortNameForObjectInTask(task, s, &name);
++	sweet_trace_surface_port(true, s, ret, name != 0 && name != MACH_PORT_DEAD);
+ 	return name;
+ }
+ 
+@@ -393,6 +425,7 @@
+ 		return false;
+ 	}
+ 	sweet_surface_init_lock();
++	(void)PE_parse_boot_argn("sweettraceports", &sweet_trace_ports, sizeof(sweet_trace_ports));
+ 	setProperty(kIOUserClientClassKey, "IOSurfaceRootUserClient");
+ 	registerService();
+ 	IOLog("SWEET SURF: IOCoreSurfaceRoot registered\n");
+@@ -756,6 +789,7 @@
+ 		if (ret == kIOReturnSuccess) {
+ 			ret = (s != NULL && sweet_surface_get(s)) ? returnSurface(s, args) : kIOReturnBadArgument;
+ 		}
++		sweet_trace_surface_port(false, s, ret, s != NULL);
+ 		OSSafeReleaseNULL(obj);
+ 		sweet_surf_log_once("sel", selector);
+ 		return ret;

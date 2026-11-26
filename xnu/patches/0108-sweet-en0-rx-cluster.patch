@@ -1,0 +1,9 @@
+--- a/iokit/Kernel/arm/TopazModem.cpp
++++ b/iokit/Kernel/arm/TopazModem.cpp
+@@ -5242,5 +5242,5 @@
+ 	}
+ 	mbuf_t m = NULL;
+-	if (mbuf_allocpacket(MBUF_DONTWAIT, length, NULL, &m) != 0 || m == NULL) {
++	if (mbuf_getpacket(MBUF_DONTWAIT, &m) != 0 || m == NULL) {
+ 		return;
+ 	}
