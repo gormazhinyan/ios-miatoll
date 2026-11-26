@@ -1,5 +1,9 @@
 # iOS 16 on sweet (Redmi Note 10 Pro, SM7150) - working notes
 
+## Joyeuse Safari RX 109 (2026-11-26)
+
+On joyeuse, CI 45835837998 (2fcf9246) booted temporarily. With 0108 the local test page completed HTTP, canvas readback and external HTTPS, yet its viewport remained white. On 0110 all nine sampled WebKit exports of b3a8/w30r surfaces had a matching successful backboardd import. The original 16 framebuffer records ran out before WebKit opened. Patch 0111 adds bounded present samples after WebKit exports when sweettraceports=1. Each layer records whether it takes the copy path. For copied BGRA rectangles its color mask recognizes only the three exact colors of the dedicated RX 109 page (1 background, 2 main, 4 canvas). Zero may also mean color conversion or missed samples. An empty mask alone cannot identify which process lost the page. Verify against on-device observations and the local HTTP log.
+
 ## Agent handoff / active work (2026-10-15, latest)
 
 ### >>> UPDATE 2026-10-18 (read first, then the 10-17 handoff below) <<<

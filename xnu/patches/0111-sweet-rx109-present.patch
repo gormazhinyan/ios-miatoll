@@ -1,0 +1,108 @@
+--- a/iokit/Kernel/arm/SweetSurface.h
++++ b/iokit/Kernel/arm/SweetSurface.h
+@@ -47,6 +47,9 @@
+ 	uintptr_t kernelAddress();
+ };
+ 
++/* Sequence of sampled WebKit exports in sweettraceports mode. */
++uint32_t sweet_webkit_export_sequence(void);
++
+ /* Retained surface for an id, or NULL. */
+ SweetSurface *sweet_surface_copy(uint32_t id);
+ 
+--- a/iokit/Kernel/arm/SweetSurface.cpp
++++ b/iokit/Kernel/arm/SweetSurface.cpp
+@@ -251,6 +251,13 @@
+ 
+ static uint32_t sweet_trace_ports;
+ static uint32_t sweet_port_samples[2][2];
++static uint32_t sweet_webkit_exports;
++
++uint32_t
++sweet_webkit_export_sequence(void)
++{
++	return __atomic_load_n(&sweet_webkit_exports, __ATOMIC_RELAXED);
++}
+ 
+ static void
+ sweet_trace_surface_port(bool exporting, SweetSurface *surface, IOReturn result, bool valid)
+@@ -274,6 +281,9 @@
+ 	    __ATOMIC_RELAXED, __ATOMIC_RELAXED));
+ 	char name[32] = {};
+ 	proc_selfname(name, sizeof(name));
++	if (exporting && !failed && strcmp(name, "com.apple.WebKit.GPU") == 0) {
++		__atomic_add_fetch(&sweet_webkit_exports, 1, __ATOMIC_RELAXED);
++	}
+ 	IOLog("SWEET SURF PORT: %s %s id %u fmt 0x%x result 0x%x valid %u\n",
+ 	    name, exporting ? "export" : "import", surface ? surface->id : 0,
+ 	    surface ? surface->pixelFormat : 0, (unsigned int)result, (unsigned int)valid);
+--- a/iokit/Kernel/arm/SweetFramebuffer.cpp
++++ b/iokit/Kernel/arm/SweetFramebuffer.cpp
+@@ -98,6 +98,7 @@
+ 	IOWorkLoop         *fWorkLoop;
+ 	IOTimerEventSource *fVsync;
+ 	uint64_t            fVsyncCount;
++	uint32_t            fTraceExport, fTraceFrame; /* vsync workloop only */
+ 
+ 	static void vsyncFired(OSObject *owner, IOTimerEventSource *sender);
+ 
+@@ -340,6 +341,20 @@
+ AppleCLCD::present(const uint8_t *rec)
+ {
+ 	uint32_t mask = get32(rec, 0x104);
++	uint32_t sequence = sweet_webkit_export_sequence();
++	if (sequence != fTraceExport) {
++		fTraceExport = sequence;
++		fTraceFrame = 0;
++	}
++	bool sample = false;
++	if (sequence && fTraceFrame < 32) {
++		++fTraceFrame;
++		sample = (fTraceFrame == 1 || fTraceFrame == 8 || fTraceFrame == 32);
++	}
++	if (sample) {
++		IOLog("SWEET RX109: export %u frame %u swap %u mask 0x%x\n",
++		    sequence, fTraceFrame, get32(rec, 0x50), mask);
++	}
+ 
+ 
+ 	if (!fConsolePaused) {
+@@ -372,6 +387,10 @@
+ 			    get32(a, 12), dx, dy, w, h);
+ 		}
+ 		if (s == NULL || s == fSurface) {
++			if (sample) {
++				IOLog("SWEET RX109: layer %u id %u %s\n", layer, id,
++				    s == NULL ? "missing" : "panel");
++			}
+ 			OSSafeReleaseNULL(s);
+ 			continue;
+ 		}
+@@ -417,6 +436,27 @@
+ 		if (w <= 0 || h <= 0 || s->elementWidth != 1 || s->elementHeight != 1 ||
+ 		    s->memory == NULL || last > s->memory->getLength()) {
+ 			src = 0;
++		}
++		if (sample) {
++			int colors = -1;
++			if (src && bpe == 4 && s->pixelFormat == SWEET_FB_FORMAT_BGRA) {
++				/* Sample only validated blit rows. Report bits for the RX 109
++				 * CSS background, main element and canvas. No pixel values. */
++				colors = 0;
++				for (int32_t y = 0; y < h; y += 64) {
++					const uint8_t *row = (const uint8_t *)(src + s->offset +
++					    (uint64_t)(sy + y) * s->bytesPerRow + (uint64_t)sx * 4);
++					for (int32_t x = 0; x < w; x += 64) {
++						const uint8_t *p = row + (size_t)x * 4;
++						uint32_t rgb = ((uint32_t)p[2] << 16) | ((uint32_t)p[1] << 8) | p[0];
++						if (rgb == 0x15365b) { colors |= 1; }
++						if (rgb == 0x773218) { colors |= 2; }
++						if (rgb == 0x15ac30) { colors |= 4; }
++					}
++				}
++			}
++			IOLog("SWEET RX109: layer %u id %u fmt 0x%x copy %u colors %d\n",
++			    layer, id, s->pixelFormat, (unsigned int)(src && bpe == 4), colors);
+ 		}
+ 		if (src != 0 && bpe == 4) {
+ 			for (int32_t y = 0; y < h; y++) {
