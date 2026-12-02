@@ -1,5 +1,6 @@
 name: Redwood GPU libraries
 on:
+  workflow_dispatch:
   push:
     branches: [samrat-joyeuse-build]
     paths: [.github/workflows/redwood.yml]
@@ -7,7 +8,7 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -18,7 +19,7 @@ jobs:
       - name: Compile Mesa and Redwood GL
         run: |
           export PATH="$(brew --prefix bison)/bin:$(brew --prefix flex)/bin:$PATH"
-          bash tools/mk-mesa.sh
+          bash tools/mk-mesa.sh || { tail -60 mesa-build/meson-setup.log mesa-build/ninja.log 2>/dev/null; exit 1; }
           bash tools/mk-gl.sh
           cd mesa-build/put
           for library in *.dylib; do
