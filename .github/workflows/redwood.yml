@@ -23,7 +23,7 @@ jobs:
           bash tools/mk-gl.sh
           cd mesa-build/put
           for library in *.dylib; do
-            lipo -verify_arch arm64 "$library"
+            lipo "$library" -verify_arch arm64
             codesign --verify "$library"
             otool -L "$library"
           done
