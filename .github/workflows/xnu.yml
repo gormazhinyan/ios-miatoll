@@ -36,7 +36,7 @@ jobs:
   build:
     # macos-14 still ships Xcode 15.x: its iig matches the xnu-8796 IORPC ABI
     # (Xcode 16's iig emits IORPC.kernelContent, which this xnu lacks)
-    runs-on: macos-14
+    runs-on: macos-15-intel
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
@@ -122,3 +122,30 @@ jobs:
           name: xnu-kernel
           path: out/
           if-no-files-found: warn
+
+  redwood:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install build tools
+        run: brew install meson ninja bison flex
+      - name: Compile Mesa and Redwood GL
+        run: |
+          export PATH="$(brew --prefix bison)/bin:$(brew --prefix flex)/bin:$PATH"
+          bash tools/mk-mesa.sh
+          bash tools/mk-gl.sh
+          cd mesa-build/put
+          for library in *.dylib; do
+            lipo -verify_arch arm64 "$library"
+            codesign --verify "$library"
+            otool -L "$library"
+          done
+          shasum -a 256 *.dylib > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: redwood-ios-arm64
+          path: mesa-build/put/
+          if-no-files-found: error
